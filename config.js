@@ -1,9 +1,10 @@
-/* Preencha o bloco do Firebase (veja o LEIA-ME.txt). Sem isso, o app roda em modo de demonstração (dados só no celular). */
 window.ECO_CONFIG = {
   firebase: {
-    apiKey: "COLE_AQUI",
-    authDomain: "SEU-PROJETO.firebaseapp.com",
-    projectId: "COLE_AQUI",
-    appId: "COLE_AQUI"
+    apiKey: "AIzaSyBCmPvdH9rTL4aAROZmIBxtPZXptXg0Hf0",
+    authDomain: "eco-jari-859ed.firebaseapp.com",
+    projectId: "eco-jari-859ed",
+    storageBucket: "eco-jari-859ed.firebasestorage.app",
+    messagingSenderId: "89970451568",
+    appId: "1:89970451568:web:b2d70950ec56cc05e440b5"
   }
 };
