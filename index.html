@@ -47,6 +47,9 @@ main{flex:1;position:relative;overflow:hidden;min-height:0}
 .btn:disabled{opacity:.6}
 .btn.sec{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
 .btn.sm{padding:8px 12px;font-size:13px}
+a.btn{text-decoration:none;display:inline-block}
+.it .bt{display:flex;flex-direction:column;gap:6px;flex:none;align-items:stretch}
+.it .bt2{display:flex;gap:6px;justify-content:flex-end}
 .btn.wide{width:100%;padding:15px;font-size:17px}
 .drop{display:grid;place-items:center;text-align:center;gap:4px;border:2.5px dashed var(--g);border-radius:22px;min-height:170px;background:var(--card);cursor:pointer;overflow:hidden;color:var(--g);font-weight:800}
 .drop img{width:100%;max-height:260px;object-fit:cover;display:block}
@@ -92,7 +95,7 @@ nav button.on{color:var(--g)}nav button.on span{transform:translateY(-3px) scale
 <body>
 <header>
   <div class="logo">♻️</div>
-  <div><h1>Eco Jari</h1><small>Mapa de calor de lixo · v6</small></div>
+  <div><h1>Eco Jari</h1><small>Mapa de calor de lixo · v7</small></div>
   <div class="pills"><div class="pill" id="pOpen">0 pendentes</div></div>
 </header>
 <main>
@@ -102,6 +105,8 @@ nav button.on{color:var(--g)}nav button.on span{transform:translateY(-3px) scale
       <button class="tb act" id="heat" aria-label="Mapa de calor">🔥</button>
       <button class="tb" id="sat" aria-label="Satélite">🛰️</button>
       <button class="tb" id="ctr" aria-label="Centralizar">📍</button>
+      <button class="tb" id="hd" aria-label="Esconder pontos limpos">🧹</button>
+      <button class="tb" id="me" aria-label="Minha localização" style="display:none">🎯</button>
     </div>
     <div class="legend"><b>Concentração de lixo</b><div class="bar"></div><div><span>Baixa</span><span>Média</span><span>Alta</span></div></div>
     <div class="sheet" id="sheet"></div>
@@ -225,6 +230,9 @@ const store={
   async setStatus(p,s){
     if(cloud){if(!admin)throw new Error("perm");await F.updateDoc(F.doc(db,"denuncias",p.id),{status:s,updatedAt:Date.now(),updatedBy:(auth.currentUser&&auth.currentUser.email)||""})}
     else{p.status=s;p.updatedAt=Date.now();this.save();refresh()}},
+  async del(p){
+    if(cloud){if(!admin)throw new Error("perm");await F.deleteDoc(F.doc(db,"denuncias",p.id))}
+    else{pts=pts.filter(z=>z.id!==p.id);this.save();refresh()}},
   save(){try{localStorage.setItem(KEY,JSON.stringify(pts))}catch(e){toast("Memória cheia: foto não salva")}}
 };
 async function login(){const e=$("#em").value.trim(),w=$("#pw").value;if(!e||!w)return toast("Informe e-mail e senha");
@@ -233,11 +241,11 @@ async function login(){const e=$("#em").value.trim(),w=$("#pw").value;if(!e||!w)
   b.disabled=false}
 $("#loginBtn").onclick=()=>{if(!AU)return toast("Aguarde a conexão e tente de novo");login()};
 $("#pw").onkeydown=e=>{if(e.key==="Enter")$("#loginBtn").click()};
-$("#out").onclick=async()=>{if(cloud&&AU){await AU.signOut(auth);toast("Sessão encerrada")}};
+$("#out").onclick=async()=>{if(cloud&&AU){await AU.signOut(auth);closeSheet();toast("Sessão encerrada")}};
 
 /* ---------- Mapa (Leaflet + OpenStreetMap, sem chave) ---------- */
-function initMap(){map=L.map("map",{zoomControl:true}).setView([C0.lat,C0.lng],14);map.createPane("heat").style.zIndex=390;
-  map.on("click",closeSheet);initBase();new ResizeObserver(()=>map.invalidateSize()).observe($("#map"));setTimeout(()=>{map.invalidateSize();fitMap()},350)}
+function initMap(){map=L.map("map",{zoomControl:true}).setView([C0.lat,C0.lng],14);map.createPane("heat").style.zIndex=390;map.createPane("me").style.zIndex=450;
+  map.on("dragstart",()=>{follow=false});map.on("click",closeSheet);initBase();new ResizeObserver(()=>map.invalidateSize()).observe($("#map"));setTimeout(()=>{map.invalidateSize();fitMap()},350)}
 let satOn=false,L_osm,L_sat,L_lab;
 try{satOn=localStorage.getItem("ecojari_sat")==="1"}catch(e){}
 function initBase(){
@@ -253,8 +261,8 @@ function drawMap(){
   circles.forEach(c=>c.remove());circles=[];
   if(showHeat)open.forEach(p=>{const n=open.filter(q=>dist(p,q)<300).length,c=n>=6?"#e62828":n>=4?"#f5821e":n>=2?"#fad728":"#2eb45a";
     circles.push(L.circle([p.lat,p.lng],{pane:"heat",radius:260,stroke:false,fillColor:c,fillOpacity:.28,interactive:false}).addTo(map))});
-  const ids=new Set(pts.map(p=>p.id));markers.forEach((m,id)=>{if(!ids.has(id)){m.remove();markers.delete(id)}});
-  pts.forEach(p=>{const l=p.status==="limpo",an=p.status==="andamento",st={radius:l?7:9,fillColor:l?"#7fae8f":tp(p).c,fillOpacity:1,color:an?"#f5c518":"#fff",weight:an?4:2.5,bubblingMouseEvents:false};let m=markers.get(p.id);
+  const vis=pts.filter(p=>!(hideDone&&p.status==="limpo")),ids=new Set(vis.map(p=>p.id));markers.forEach((m,id)=>{if(!ids.has(id)){m.remove();markers.delete(id)}});
+  vis.forEach(p=>{const l=p.status==="limpo",an=p.status==="andamento",st={radius:l?7:9,fillColor:l?"#7fae8f":tp(p).c,fillOpacity:1,color:an?"#f5c518":"#fff",weight:an?4:2.5,bubblingMouseEvents:false};let m=markers.get(p.id);
     if(m)m.setStyle(st);else{m=L.circleMarker([p.lat,p.lng],st).addTo(map);m.on("click",()=>openSheet(p.id));markers.set(p.id,m)}});
   if(!fitted&&pts.length){fitMap();fitted=true}
 }
@@ -265,18 +273,54 @@ function pulse(p){if(!map)return;const c=L.circle([p.lat,p.lng],{radius:10,color
 $("#heat").onclick=e=>{showHeat=!showHeat;e.currentTarget.classList.toggle("act",showHeat);drawMap()};
 $("#ctr").onclick=fitMap;
 
+/* ---------- esconder pontos limpos ---------- */
+let hideDone=false;try{hideDone=localStorage.getItem("ecojari_hd")==="1"}catch(e){}
+$("#hd").classList.toggle("act",hideDone);
+$("#hd").onclick=e=>{hideDone=!hideDone;e.currentTarget.classList.toggle("act",hideDone);try{localStorage.setItem("ecojari_hd",hideDone?"1":"0")}catch(_){}
+  if(hideDone)closeSheet();drawMap();toast(hideDone?"Pontos limpos escondidos":"Mostrando pontos limpos")};
+
+/* ---------- localização da equipe (só gestão) ---------- */
+let meWatch=null,meDot=null,meAcc=null,mePos=null,follow=false,meFirst=true;
+function distTxt(p){if(!isAdmin()||!mePos)return"";const d=dist(mePos,p);return" · a "+(d<1000?Math.round(d)+" m":(d/1000).toFixed(1).replace(".",",")+" km")+" de você"}
+function updateDist(){const p=pts.find(z=>z.id===sel),e=$("#dd");if(p&&e)e.textContent=distTxt(p)}
+function meStop(){if(meWatch!=null){navigator.geolocation.clearWatch(meWatch);meWatch=null}
+  if(meDot){meDot.remove();meDot=null}if(meAcc){meAcc.remove();meAcc=null}
+  mePos=null;follow=false;$("#me").classList.remove("act");updateDist()}
+function meStart(){
+  if(!isAdmin()||!map)return;
+  if(!navigator.geolocation)return toast("GPS indisponível neste aparelho");
+  meFirst=true;$("#me").classList.add("act");toast("Buscando sua posição…");
+  meWatch=navigator.geolocation.watchPosition(p=>{
+    mePos={lat:p.coords.latitude,lng:p.coords.longitude};const ll=[mePos.lat,mePos.lng],ac=p.coords.accuracy||30;
+    if(!meDot){meAcc=L.circle(ll,{pane:"me",radius:ac,stroke:false,fillColor:"#1a73e8",fillOpacity:.15,interactive:false}).addTo(map);
+      meDot=L.circleMarker(ll,{pane:"me",radius:8,fillColor:"#1a73e8",fillOpacity:1,color:"#fff",weight:3,interactive:false}).addTo(map)}
+    else{meDot.setLatLng(ll);meAcc.setLatLng(ll);meAcc.setRadius(ac)}
+    if(meFirst){meFirst=false;follow=true;map.setView(ll,Math.max(map.getZoom(),17))}else if(follow)map.panTo(ll);
+    updateDist()},
+  err=>{meStop();toast(err&&err.code===1?"Permita a localização no cadeado do endereço":"Não foi possível obter sua posição")},
+  {enableHighAccuracy:true,maximumAge:3000,timeout:20000})}
+$("#me").onclick=()=>{if(meWatch==null)return meStart();
+  if(mePos&&!follow){follow=true;map.setView([mePos.lat,mePos.lng],Math.max(map.getZoom(),17));return}
+  meStop();toast("Localização desligada")};
+
 /* ---------- ações de status ---------- */
 const NEXT={aberto:[["andamento","Iniciar limpeza"],["limpo","Marcar limpo"]],andamento:[["limpo","Marcar limpo"],["aberto","Reabrir"]],limpo:[["aberto","Reabrir"]]};
 const MSG={andamento:"Limpeza iniciada",limpo:"Local limpo. Obrigado!",aberto:"Denúncia reaberta"};
+const routeBtn=(p,sm)=>'<a class="btn sm sec" href="https://www.google.com/maps/dir/?api=1&destination='+Number(p.lat)+","+Number(p.lng)+'" target="_blank" rel="noopener" aria-label="Rota no Google Maps">🧭'+(sm?"":" Rota")+"</a>";
 async function change(p,s){try{await store.setStatus(p,s);toast(MSG[s])}catch(e){toast("Não foi possível atualizar. Entre novamente.")}}
 
 /* ---------- ficha do ponto ---------- */
 function openSheet(id){const p=pts.find(z=>z.id===id);if(!p)return closeSheet();sel=id;const t=tp(p),s=ST[p.status]||ST.aberto,ph=phs(p);
-  const acts=isAdmin()?'<div class="acts">'+NEXT[p.status].map(([k,l],i)=>'<button class="btn sm'+(i?" sec":"")+'" data-s="'+k+'">'+l+"</button>").join("")+"</div>":"";
+  const acts=isAdmin()?'<div class="acts">'+NEXT[p.status].map(([k,l],i)=>'<button class="btn sm'+(i?" sec":"")+'" data-s="'+k+'">'+l+"</button>").join("")+'<button class="btn sm sec" data-del="1" aria-label="Remover denúncia">🗑️</button></div>':"";
   $("#sheet").innerHTML=(ph?'<img class="ph" src="'+ph+'" alt="Foto do lixo">':'<div class="ph">'+t.e+"</div>")+
-  '<div style="flex:1;min-width:0"><h3>'+t.n+' · <span class="tag" style="--c:'+s.c+'">'+s.n+"</span></h3><p>"+esc(p.desc||"Sem descrição")+" · há "+ago(p.ts)+(p.protocolo?" · "+esc(p.protocolo):"")+"</p>"+acts+"</div>";
+  '<div style="flex:1;min-width:0"><h3>'+t.n+' · <span class="tag" style="--c:'+s.c+'">'+s.n+"</span></h3><p>"+esc(p.desc||"Sem descrição")+" · há "+ago(p.ts)+(p.protocolo?" · "+esc(p.protocolo):"")+'<span id="dd">'+distTxt(p)+"</span></p>"+acts+"</div>";
+  if(isAdmin())$("#sheet").querySelector(".acts").insertAdjacentHTML("afterbegin",routeBtn(p));
   $("#sheet").classList.add("on")}
-$("#sheet").onclick=e=>{const b=e.target.closest("button[data-s]");if(!b)return;const p=pts.find(z=>z.id===sel);if(p)change(p,b.dataset.s)};
+async function removeP(p){if(!isAdmin()||!confirm("Remover esta denúncia? Isso não pode ser desfeito."))return;
+  try{await store.del(p);if(sel===p.id)closeSheet();toast("Denúncia removida")}catch(e){toast("Não foi possível remover. Entre novamente.")}}
+$("#sheet").onclick=e=>{const p=pts.find(z=>z.id===sel);if(!p)return;
+  if(e.target.closest("button[data-del]"))return removeP(p);
+  const b=e.target.closest("button[data-s]");if(b)change(p,b.dataset.s)};
 function closeSheet(){sel=null;$("#sheet").classList.remove("on")}
 
 /* ---------- reportar ---------- */
@@ -307,6 +351,8 @@ $("#send").onclick=async()=>{
   if(!$("#okp").checked)return toast("Aceite a Política de Privacidade para enviar");
   const lim=rlCheck();if(lim)return toast(lim);
   if(!loc)await getLoc();if(!loc)return toast("Ative o GPS para enviar");
+  const dup=pts.find(q=>q.status!=="limpo"&&dist(loc,q)<30);
+  if(dup&&!confirm("Já existe uma denúncia aberta a menos de 30 metros daqui"+(dup.protocolo?" ("+dup.protocolo+")":"")+". Enviar mesmo assim?"))return;
   const b=$("#send");b.disabled=true;
   try{const p={lat:loc.lat,lng:loc.lng,type,desc:$("#desc").value.trim().slice(0,300),ts:Date.now(),status:"aberto",photo,protocolo:protoNew(),device:dev};
     const id=await store.add(p);rlAdd();lsSet("ecojari_mine",lsGet("ecojari_mine",[]).concat({protocolo:p.protocolo,ts:p.ts}).slice(-30));
@@ -329,6 +375,7 @@ const filt=()=>pts.filter(p=>(fStatus==="todos"||p.status===fStatus)&&(fType==="
 function fmtDur(ms){const h=ms/36e5;return h<48?h.toFixed(1).replace(".",",")+" h":(h/24).toFixed(1).replace(".",",")+" dias"}
 function stats(){
   const pe=pend().length;$("#pOpen").textContent=pe+" pendentes";
+  $("#me").style.display=isAdmin()?"":"none";if(!isAdmin()&&meWatch!=null)meStop();
   const lg=!isAdmin();$("#login").style.display=lg?"block":"none";$("#panel").style.display=lg?"none":"block";if(lg)return;
   const ab=pts.filter(p=>p.status==="aberto").length,an=pts.filter(p=>p.status==="andamento").length;
   $("#sT").textContent=pts.length;$("#sO").textContent=ab;$("#sA").textContent=an;$("#sC").textContent=pts.length-pe;
@@ -340,10 +387,10 @@ function stats(){
 function renderList(){const a=filt(),ls=a.slice(0,30);
   $("#list").innerHTML=ls.map(p=>{const t=tp(p),s=ST[p.status]||ST.aberto,ph=phs(p),n=NEXT[p.status][0];
     return'<div class="it'+(p.status==="limpo"?" done":"")+'" data-id="'+esc(p.id)+'">'+(ph?'<img class="th" src="'+ph+'" alt="">':'<div class="th">'+t.e+"</div>")+
-    '<div class="tx"><b>'+t.n+' <span class="tag" style="--c:'+s.c+'">'+s.n+"</span></b><small>"+esc(p.desc||"Sem descrição")+" · há "+ago(p.ts)+(p.protocolo?" · "+esc(p.protocolo):"")+'</small></div><button class="btn sm sec" data-s="'+n[0]+'">'+n[1]+"</button></div>"}).join("")||'<p style="color:var(--mute)">Nenhuma denúncia neste filtro.</p>';
+    '<div class="tx"><b>'+t.n+' <span class="tag" style="--c:'+s.c+'">'+s.n+"</span></b><small>"+esc(p.desc||"Sem descrição")+" · há "+ago(p.ts)+(p.protocolo?" · "+esc(p.protocolo):"")+'</small></div><div class="bt"><button class="btn sm sec" data-s="'+n[0]+'">'+n[1]+'</button><div class="bt2">'+routeBtn(p,true)+'<button class="btn sm sec" data-del="1" aria-label="Remover denúncia">🗑️</button></div></div></div>'}).join("")||'<p style="color:var(--mute)">Nenhuma denúncia neste filtro.</p>';
   if(a.length>ls.length)$("#list").insertAdjacentHTML("beforeend",'<p style="color:var(--mute);font-size:12px;font-weight:700">Mostrando '+ls.length+" de "+a.length+". Use o CSV para ver todas.</p>")}
-$("#list").onclick=e=>{const it=e.target.closest(".it");if(!it)return;const p=pts.find(z=>z.id===it.dataset.id);if(!p)return;
-  const b=e.target.closest("button");if(b)return change(p,b.dataset.s);
+$("#list").onclick=e=>{if(e.target.closest("a"))return;const it=e.target.closest(".it");if(!it)return;const p=pts.find(z=>z.id===it.dataset.id);if(!p)return;
+  const b=e.target.closest("button");if(b)return b.dataset.del!==undefined?removeP(p):change(p,b.dataset.s);
   go("map");if(map)map.setView([p.lat,p.lng],17);openSheet(p.id)};
 $("#csv").onclick=()=>{const a=filt();if(!a.length)return toast("Nada para exportar neste filtro");
   const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',fd=t=>t?new Date(t).toLocaleString("pt-BR"):"";
